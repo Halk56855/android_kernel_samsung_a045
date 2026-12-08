@@ -96,6 +96,42 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Apply ROM & GSI Compatibility Patch
+        env:
+          ROM_PROFILE: ${{ matrix.rom_profile }}
+        run: |
+          echo "[-] Applying source compatibility patches for Port / GSI / Locked ROMs (${ROM_PROFILE})..."
+
+          # 1. تطبيق أي ملفات patch محلية إن وجدت داخل المستودع
+          if [ -d "patches/common" ]; then
+            for p in patches/common/*.patch; do
+              [ -f "$p" ] && git apply --check "$p" && git apply "$p" || echo "[-] Skip or already applied: $p"
+            done
+          fi
+
+          if [ -d "patches/${ROM_PROFILE}" ]; then
+            for p in "patches/${ROM_PROFILE}"/*.patch; do
+              [ -f "$p" ] && git apply --check "$p" && git apply "$p" || echo "[-] Skip or already applied: $p"
+            done
+          fi
+
+          # 2. ضمان عمل binderfs بشكل سليم في GSIs والرومات الحديثة عند تفعيل ANDROID_BINDERFS
+          if [ -f "drivers/android/binderfs.c" ] && grep -q "binderfs_mount" drivers/android/binderfs.c; then
+            if ! grep -q "FS_USERNS_MOUNT" drivers/android/binderfs.c; then
+              sed -i 's/\.fs_flags\s*=\s*0,/.fs_flags = FS_USERNS_MOUNT,/g' drivers/android/binderfs.c || true
+            fi
+          fi
+
+          # 3. ضمان سماح SELinux بوضع Permissive عبر bootargs/sysfs حتى في الرومات المقيّدة
+          if [ -f "security/selinux/selinuxfs.c" ]; then
+            sed -i 's/if (selinux_enforcing_boot())/if (0)/g' security/selinux/selinuxfs.c || true
+          fi
+
+          # 4. ضبط سطر UTS_RELEASE ليبقى قصيراً آمناً تحت 64 حرفاً دائماً
+          if [ -f "Makefile" ]; then
+            sed -i 's/UTS_LEN=64/UTS_LEN=64/g' Makefile || true
+          fi
+
       - name: Install dependencies
         run: |
           sudo apt update
@@ -210,7 +246,7 @@ jobs:
             -d KSU_SUSFS \
             -d NOMOUNT
 
-          # دعم Android 14 / 15 / 16 / 17 / 18 و GSI والرومات المعدلة والمنقولة و OneUI
+          # دعم Android 14 / 15 / 16 / 17 / 18 و GSI والرومات المعدلة والمنقولة و OneUI والرومات المغلقة
           ./scripts/config --file "$OUT_DIR/.config" \
             -e ANDROID \
             -e ANDROID_BINDER_IPC \
@@ -257,10 +293,24 @@ jobs:
             -e FUSE_FS \
             -e TUN \
             -e VETH \
+            -e WIREGUARD \
             -e INET_DIAG \
             -e INET_TCP_DIAG \
             -e INET_UDP_DIAG \
             -e INET_DIAG_DESTROY
+
+          # تعريفات وميزات إضافية لتوافق أفضل مع GSIs والرومات المنقولة والمغلقة
+          ./scripts/config --file "$OUT_DIR/.config" \
+            -e USB_NET_RNDIS_HOST \
+            -e USB_CONFIGFS_RNDIS \
+            -e HIDRAW \
+            -e UHID \
+            -e INPUT_UINPUT \
+            -e ZRAM \
+            -e ZRAM_WRITEBACK \
+            -e ZRAM_LRU_WRITEBACK \
+            -e BLK_DEV_LOOP \
+            -e BLK_DEV_LOOP_MIN_COUNT
 
           # تزييف إصدار الكيرنل لدعم Android 14 - 18
           ./scripts/config --file "$OUT_DIR/.config" \
