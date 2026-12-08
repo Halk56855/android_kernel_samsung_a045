@@ -3,13 +3,31 @@ name: Build ArcKern+ Kernel (1.0v) - Vanilla Permissive
 on:
   workflow_dispatch:
     inputs:
+      rom_profile:
+        description: "ROM Profile (Universal / OneUI / GSI-Custom-Port)"
+        required: false
+        type: choice
+        default: "universal"
+        options:
+          - "universal"
+          - "oneui"
+          - "gsi-custom-port"
+      android_target:
+        description: "Target Android API Compatibility (14-18)"
+        required: false
+        type: choice
+        default: "14-18"
+        options:
+          - "14-18"
+          - "14-15"
+          - "16-18"
       enable_lto:
         description: "Enable ThinLTO (Better Performance & Efficiency)"
         required: false
         type: boolean
         default: true
       enable_oc:
-        description: "Enable Balanced Overclock (CPU 2500/2000 MHz, GPU 900 MHz - Cool & Smooth)"
+        description: "Enable Balanced Overclock (CPU 2500/2000 MHz, GPU 900 MHz)"
         required: false
         type: boolean
         default: true
@@ -18,6 +36,11 @@ on:
         required: false
         type: boolean
         default: false
+      disable_knox_timabomb:
+        description: "Disable Knox/TIMA/RKP/DEFEX Restrictions"
+        required: false
+        type: boolean
+        default: true
       use_ccache:
         description: "Enable ccache to Speed Up Rebuilds"
         required: false
@@ -34,6 +57,14 @@ on:
         required: false
         type: string
         default: "1.0v"
+      rom_profile:
+        required: false
+        type: string
+        default: "universal"
+      android_target:
+        required: false
+        type: string
+        default: "14-18"
       enable_lto:
         required: false
         type: boolean
@@ -46,6 +77,10 @@ on:
         required: false
         type: boolean
         default: false
+      disable_knox_timabomb:
+        required: false
+        type: boolean
+        default: true
       use_ccache:
         required: false
         type: boolean
@@ -137,9 +172,12 @@ jobs:
 
       - name: Build kernel
         env:
+          ROM_PROFILE: ${{ inputs.rom_profile }}
+          ANDROID_TARGET: ${{ inputs.android_target }}
           ENABLE_LTO: ${{ inputs.enable_lto }}
           ENABLE_OC: ${{ inputs.enable_oc }}
           LOCK_MAX_FREQ: ${{ inputs.lock_max_freq }}
+          DISABLE_KNOX_TIMABOMB: ${{ inputs.disable_knox_timabomb }}
           CLEAN_BUILD: ${{ inputs.clean_build }}
         run: |
           OUT_DIR="$(pwd)/out"
@@ -160,10 +198,92 @@ jobs:
             ./scripts/kconfig/merge_config.sh -m -O "$OUT_DIR" "$OUT_DIR/.config" arch/arm64/configs/touchdirt-permissive.config
           fi
 
-          # ضمان تفعيل وضع SELinux Permissive
+          # ضمان تفعيل وضع SELinux Permissive و KPROBES
           ./scripts/config --file "$OUT_DIR/.config" \
             -e TOUCHDIRT_FORCE_PERMISSIVE \
-            -e SECURITY_SELINUX_DEVELOP
+            -e SECURITY_SELINUX_DEVELOP \
+            -e SECURITY_SELINUX_BOOTPARAM \
+            -e KPROBES \
+            -e KRETPROBES
+
+          # ضمان الحفاظ على كود Vanilla نظيف بدون روت مدمج
+          ./scripts/config --file "$OUT_DIR/.config" \
+            -d BAKASU \
+            -d KSU \
+            -d KSU_SUSFS \
+            -d NOMOUNT
+
+          # دعم Android 14 / 15 / 16 / 17 / 18 و GSI والرومات المعدلة والمنقولة و OneUI
+          ./scripts/config --file "$OUT_DIR/.config" \
+            -e ANDROID \
+            -e ANDROID_BINDER_IPC \
+            -e ANDROID_BINDERFS \
+            -e ASHMEM \
+            -e MEMFD_CREATE \
+            -e PSI \
+            -e BPF \
+            -e BPF_SYSCALL \
+            -e BPF_JIT \
+            -e BPF_JIT_ALWAYS_ON \
+            -e CGROUP_BPF \
+            -e SOCK_CGROUP_DATA \
+            -e CGROUPS \
+            -e MEMCG \
+            -e MEMCG_SWAP \
+            -e MEMCG_SWAP_ENABLED \
+            -e CPUSETS \
+            -e CGROUP_SCHED \
+            -e FAIR_GROUP_SCHED \
+            -e UCLAMP_TASK \
+            -e UCLAMP_TASK_GROUP \
+            -e NAMESPACES \
+            -e UTS_NS \
+            -e PID_NS \
+            -e NET_NS \
+            -e SECCOMP \
+            -e SECCOMP_FILTER \
+            -e EXT4_FS \
+            -e EXT4_FS_POSIX_ACL \
+            -e EXT4_FS_SECURITY \
+            -e F2FS_FS \
+            -e F2FS_FS_COMPRESSION \
+            -e F2FS_FS_ZSTD \
+            -e F2FS_FS_LZ4 \
+            -e EROFS_FS \
+            -e EROFS_FS_XATTR \
+            -e EROFS_FS_POSIX_ACL \
+            -e EROFS_FS_SECURITY \
+            -e EROFS_FS_ZIP \
+            -e OVERLAY_FS \
+            -e OVERLAY_FS_REDIRECT_ALWAYS_FOLLOW \
+            -e INCREMENTAL_FS \
+            -e FUSE_FS \
+            -e TUN \
+            -e VETH \
+            -e INET_DIAG \
+            -e INET_TCP_DIAG \
+            -e INET_UDP_DIAG \
+            -e INET_DIAG_DESTROY
+
+          # تزييف إصدار الكيرنل لدعم Android 14 - 18
+          ./scripts/config --file "$OUT_DIR/.config" \
+            -d FAKE_UNAME_NONE \
+            -d FAKE_UNAME_5_4 \
+            -d FAKE_UNAME_5_10 \
+            -d FAKE_UNAME_5_15 \
+            -d FAKE_UNAME_6_1 \
+            -d FAKE_UNAME_6_6 \
+            -e FAKE_UNAME_6_12
+
+          if [ "$DISABLE_KNOX_TIMABOMB" = "true" ]; then
+            ./scripts/config --file "$OUT_DIR/.config" \
+              -d SECURITY_DEFEX \
+              -d TIMA \
+              -d RKP \
+              -d KNOX \
+              -d SEC_RESTRICT_ROOTING \
+              -d SEC_RESTRICT_SETUID
+          fi
 
           # تحسين الاستجابة وتقليل استهلاك الطاقة والحرارة
           ./scripts/config --file "$OUT_DIR/.config" \
@@ -173,6 +293,36 @@ jobs:
             -d HZ_100 \
             -d HZ_250 \
             -d HZ_1000
+
+          case "$ROM_PROFILE" in
+            "oneui")
+              ROM_TAG="-ONEUI"
+              [ -f "arch/arm64/configs/touchdirt-oneui.config" ] && \
+                ./scripts/kconfig/merge_config.sh -m -O "$OUT_DIR" "$OUT_DIR/.config" arch/arm64/configs/touchdirt-oneui.config
+              ;;
+            "gsi-custom-port")
+              ROM_TAG="-GSI-PORT"
+              [ -f "arch/arm64/configs/touchdirt-gsi.config" ] && \
+                ./scripts/kconfig/merge_config.sh -m -O "$OUT_DIR" "$OUT_DIR/.config" arch/arm64/configs/touchdirt-gsi.config
+              ;;
+            *)
+              ROM_TAG="-ALLROM"
+              [ -f "arch/arm64/configs/touchdirt-allrom.config" ] && \
+                ./scripts/kconfig/merge_config.sh -m -O "$OUT_DIR" "$OUT_DIR/.config" arch/arm64/configs/touchdirt-allrom.config
+              ;;
+          esac
+
+          case "$ANDROID_TARGET" in
+            "14-15")
+              AND_TAG="-A14-15"
+              ;;
+            "16-18")
+              AND_TAG="-A16-18"
+              ;;
+            *)
+              AND_TAG="-A14-18"
+              ;;
+          esac
 
           if [ "$ENABLE_OC" = "true" ]; then
             echo "[-] Applying Balanced Overclock (CPU 2500/2000 MHz, GPU 900 MHz)..."
@@ -227,11 +377,11 @@ jobs:
           ./scripts/config --file "$OUT_DIR/.config" -d IKHEADERS
 
           VERSION_STR="${{ inputs.version || '1.0v' }}"
-          LOCALVER="-ArcKern+-${VERSION_STR}-VANILLA-PERMISSIVE${LTO_TAG}${OC_TAG}"
+          LOCALVER="-ArcKern+-${VERSION_STR}-VANILLA-PERMISSIVE${ROM_TAG}${AND_TAG}${LTO_TAG}${OC_TAG}"
 
           ./scripts/config --file "$OUT_DIR/.config" --set-str LOCALVERSION "$LOCALVER"
           make -C "$(pwd)" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang olddefconfig
-          grep -E '^CONFIG_LOCALVERSION=|^CONFIG_CPU_FREQ_DEFAULT_GOV_|^CONFIG_HZ_' "$OUT_DIR/.config"
+          grep -E '^CONFIG_LOCALVERSION=|^CONFIG_FAKE_UNAME_|^CONFIG_CPU_FREQ_DEFAULT_GOV_|^CONFIG_HZ_' "$OUT_DIR/.config"
 
           make -C "$(pwd)" O="$OUT_DIR" -j"$(nproc)" \
             ARCH=arm64 \
@@ -253,12 +403,38 @@ jobs:
 
       - name: Package AnyKernel3
         env:
+          ROM_PROFILE: ${{ inputs.rom_profile }}
+          ANDROID_TARGET: ${{ inputs.android_target }}
           ENABLE_LTO: ${{ inputs.enable_lto }}
           ENABLE_OC: ${{ inputs.enable_oc }}
           LOCK_MAX_FREQ: ${{ inputs.lock_max_freq }}
         run: |
           DATE=$(date -u +"%Y-%m-%d")
-          SUFFIX=""
+          case "$ROM_PROFILE" in
+            "oneui")
+              ROM_SUFFIX="-OneUI"
+              ;;
+            "gsi-custom-port")
+              ROM_SUFFIX="-GSI-Custom-Port"
+              ;;
+            *)
+              ROM_SUFFIX="-AllROM"
+              ;;
+          esac
+
+          case "$ANDROID_TARGET" in
+            "14-15")
+              AND_SUFFIX="-A14-15"
+              ;;
+            "16-18")
+              AND_SUFFIX="-A16-18"
+              ;;
+            *)
+              AND_SUFFIX="-A14-18"
+              ;;
+          esac
+
+          SUFFIX="${ROM_SUFFIX}${AND_SUFFIX}"
           [ "$ENABLE_LTO" = "true" ] && SUFFIX="${SUFFIX}-LTO"
           if [ "$ENABLE_OC" = "true" ]; then
             if [ "$LOCK_MAX_FREQ" = "true" ]; then
@@ -291,5 +467,5 @@ jobs:
       - name: Upload AnyKernel3 ZIP
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: ArcKern+-1.0v-Vanilla-Permissive
+          name: ArcKern+-1.0v-Vanilla-Permissive-${{ inputs.rom_profile }}-${{ inputs.android_target }}
           path: ArcKern+-*.zip
