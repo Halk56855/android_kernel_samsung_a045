@@ -113,7 +113,6 @@ jobs:
             echo "[-] Cloning frstprjkt/kernel-lts (branch: android-4.19-lts) for 4.19.331..."
             git clone --depth 1 -b android-4.19-lts https://github.com/frstprjkt/kernel-lts.git "$WORK_DIR"
 
-            # الحفاظ على ملفات SM-A045F / MT6765 الضرورية من المصدر الأصلي إذا لم تكن موجودة في فرع LTS
             for rel_path in \
               "arch/arm64/configs" \
               "arch/arm64/boot/dts" \
@@ -165,23 +164,9 @@ jobs:
             sed -i 's/if (selinux_enforcing_boot())/if (0)/g' security/selinux/selinuxfs.c || true
           fi
 
-          # إصلاح خطأ zero و one في kernel/sysctl.c عند تفعيل خيارات sysctl الإضافية في 4.19.331
           if [ -f "kernel/sysctl.c" ]; then
-            if ! grep -qE '^\s*(static\s+)?int\s+zero\b' kernel/sysctl.c; then
-              python3 - << 'PY'
-from pathlib import Path
-
-p = Path("kernel/sysctl.c")
-txt = p.read_text(encoding="utf-8", errors="ignore")
-anchor = "#ifdef CONFIG_SYSCTL"
-ins = """#ifdef CONFIG_SYSCTL
-static int zero;
-static int one;
-"""
-if anchor in txt and "static int zero;" not in txt:
-    txt = txt.replace(anchor, ins, 1)
-    p.write_text(txt, encoding="utf-8")
-PY
+            if ! grep -q "static int zero;" kernel/sysctl.c; then
+              sed -i '0,/#ifdef CONFIG_SYSCTL/{s/#ifdef CONFIG_SYSCTL/#ifdef CONFIG_SYSCTL\nstatic int zero;\nstatic int one;/}' kernel/sysctl.c || true
             fi
           fi
 
@@ -289,7 +274,6 @@ PY
             "$WORK_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" "$OUT_DIR/.config" "$WORK_DIR/arch/arm64/configs/touchdirt-permissive.config"
           fi
 
-          # ضمان تفعيل وضع SELinux Permissive و KPROBES
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -e TOUCHDIRT_FORCE_PERMISSIVE \
             -e SECURITY_SELINUX_DEVELOP \
@@ -297,14 +281,12 @@ PY
             -e KPROBES \
             -e KRETPROBES
 
-          # ضمان الحفاظ على كود Vanilla نظيف بدون روت مدمج
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -d BAKASU \
             -d KSU \
             -d KSU_SUSFS \
             -d NOMOUNT
 
-          # EROFS و OverlayFS لقراءة صور HyperOS GSI والرومات الحديثة
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -e EROFS_FS \
             -e EROFS_FS_XATTR \
@@ -323,7 +305,6 @@ PY
             -e INCREMENTAL_FS \
             -e FUSE_FS
 
-          # BPF و Cgroups و CGROUP_FREEZER و Binder لمتطلبات Android 14 - 18
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -e ANDROID \
             -e ANDROID_BINDER_IPC \
@@ -354,7 +335,6 @@ PY
             -e SECCOMP \
             -e SECCOMP_FILTER
 
-          # تعطيل qtaguid القديم وتفعيل owner / socket / الشبكات الحديثة
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -d NETFILTER_XT_MATCH_QTAGUID \
             -e NETFILTER_XT_MATCH_OWNER \
@@ -367,7 +347,6 @@ PY
             -e INET_UDP_DIAG \
             -e INET_DIAG_DESTROY
 
-          # تعريفات وميزات إضافية لتوافق أفضل مع GSIs والرومات المنقولة والمغلقة
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -e USB_NET_RNDIS_HOST \
             -e USB_CONFIGFS_RNDIS \
@@ -380,7 +359,6 @@ PY
             -e BLK_DEV_LOOP \
             -e BLK_DEV_LOOP_MIN_COUNT
 
-          # تزييف إصدار الكيرنل لدعم Android 14 - 18
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -d FAKE_UNAME_NONE \
             -d FAKE_UNAME_5_4 \
@@ -400,7 +378,6 @@ PY
               -d SEC_RESTRICT_SETUID
           fi
 
-          # تحسين الاستجابة وتقليل استهلاك الطاقة والحرارة
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -e CC_OPTIMIZE_FOR_PERFORMANCE \
             -d CC_OPTIMIZE_FOR_SIZE \
@@ -491,7 +468,6 @@ PY
 
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" -d IKHEADERS
 
-          # إبقاء LOCALVERSION قصيراً لتجاوز حد 64 حرفاً في UTS_RELEASE
           VERSION_STR="${{ inputs.version || '1.0v' }}"
           VER_SHORT="${KERNEL_VER##*.}"
           RAW_LOCALVER="-ArcKern+-${VERSION_STR}-L${VER_SHORT}${ROM_TAG}${AND_TAG}${LTO_TAG}${OC_TAG}"
