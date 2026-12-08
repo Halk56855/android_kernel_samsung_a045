@@ -3,15 +3,6 @@ name: Build ArcKern+ Kernel (1.0v) - Vanilla Permissive
 on:
   workflow_dispatch:
     inputs:
-      rom_profile:
-        description: "ROM Profile (Universal / OneUI / GSI-Custom-Port)"
-        required: false
-        type: choice
-        default: "universal"
-        options:
-          - "universal"
-          - "oneui"
-          - "gsi-custom-port"
       android_target:
         description: "Target Android API Compatibility (14-18)"
         required: false
@@ -57,10 +48,6 @@ on:
         required: false
         type: string
         default: "1.0v"
-      rom_profile:
-        required: false
-        type: string
-        default: "universal"
       android_target:
         required: false
         type: string
@@ -92,7 +79,15 @@ on:
 
 jobs:
   build:
+    name: Build (${{ matrix.rom_profile }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        rom_profile:
+          - universal
+          - oneui
+          - gsi-custom-port
 
     steps:
       - name: Checkout source
@@ -140,8 +135,10 @@ jobs:
       - name: Set environment
         env:
           USE_CCACHE: ${{ inputs.use_ccache }}
+          ROM_PROFILE: ${{ matrix.rom_profile }}
         run: |
           ROOT_DIR="$(pwd)"
+          OUT_DIR="$ROOT_DIR/out-${ROM_PROFILE}"
           CLANG_PATH="$ROOT_DIR/toolchain/clang/host/linux-x86/clang-r383902/bin"
           GCC_PATH="$ROOT_DIR/toolchain/gcc/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu/bin"
 
@@ -166,13 +163,13 @@ jobs:
             echo "CLANG_TRIPLE=aarch64-linux-gnu-"
             echo "ARCH=arm64"
             echo "SUBARCH=arm64"
-            echo "KCFLAGS=-w -I$ROOT_DIR/out/security/selinux -I$ROOT_DIR/security/selinux/include -I$ROOT_DIR/security/selinux/ss -I$ROOT_DIR/out/security/selinux/ss"
+            echo "KCFLAGS=-w -I$OUT_DIR/security/selinux -I$ROOT_DIR/security/selinux/include -I$ROOT_DIR/security/selinux/ss -I$OUT_DIR/security/selinux/ss"
             echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y"
           } >> "$GITHUB_ENV"
 
       - name: Build kernel
         env:
-          ROM_PROFILE: ${{ inputs.rom_profile }}
+          ROM_PROFILE: ${{ matrix.rom_profile }}
           ANDROID_TARGET: ${{ inputs.android_target }}
           ENABLE_LTO: ${{ inputs.enable_lto }}
           ENABLE_OC: ${{ inputs.enable_oc }}
@@ -180,7 +177,7 @@ jobs:
           DISABLE_KNOX_TIMABOMB: ${{ inputs.disable_knox_timabomb }}
           CLEAN_BUILD: ${{ inputs.clean_build }}
         run: |
-          OUT_DIR="$(pwd)/out"
+          OUT_DIR="$(pwd)/out-${ROM_PROFILE}"
           if [ "$CLEAN_BUILD" = "true" ]; then
             echo "[-] Cleaning build directory..."
             rm -rf "$OUT_DIR"
@@ -403,12 +400,13 @@ jobs:
 
       - name: Package AnyKernel3
         env:
-          ROM_PROFILE: ${{ inputs.rom_profile }}
+          ROM_PROFILE: ${{ matrix.rom_profile }}
           ANDROID_TARGET: ${{ inputs.android_target }}
           ENABLE_LTO: ${{ inputs.enable_lto }}
           ENABLE_OC: ${{ inputs.enable_oc }}
           LOCK_MAX_FREQ: ${{ inputs.lock_max_freq }}
         run: |
+          OUT_DIR="$(pwd)/out-${ROM_PROFILE}"
           DATE=$(date -u +"%Y-%m-%d")
           case "$ROM_PROFILE" in
             "oneui")
@@ -447,7 +445,7 @@ jobs:
           ZIP_NAME="ArcKern+-${{ steps.version.outputs.version }}-${DATE}-Vanilla-Permissive${SUFFIX}.zip"
 
           git clone https://github.com/Halk56855/AnyKernel3-a04.git --depth 1 AnyKernel3
-          cp out/arch/arm64/boot/Image AnyKernel3/Image
+          cp "${OUT_DIR}/arch/arm64/boot/Image" AnyKernel3/Image
 
           if [ "$ENABLE_OC" = "true" ] && [ "$LOCK_MAX_FREQ" = "true" ]; then
             cat << 'EOF' >> AnyKernel3/anykernel.sh
@@ -467,5 +465,5 @@ jobs:
       - name: Upload AnyKernel3 ZIP
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: ArcKern+-1.0v-Vanilla-Permissive-${{ inputs.rom_profile }}-${{ inputs.android_target }}
+          name: ArcKern+-1.0v-Vanilla-Permissive-${{ matrix.rom_profile }}
           path: ArcKern+-*.zip
