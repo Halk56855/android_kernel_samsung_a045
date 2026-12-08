@@ -102,7 +102,6 @@ jobs:
         run: |
           echo "[-] Applying source compatibility patches for Port / GSI / Locked ROMs (${ROM_PROFILE})..."
 
-          # 1. تطبيق أي ملفات patch محلية إن وجدت داخل المستودع
           if [ -d "patches/common" ]; then
             for p in patches/common/*.patch; do
               [ -f "$p" ] && git apply --check "$p" && git apply "$p" || echo "[-] Skip or already applied: $p"
@@ -115,21 +114,14 @@ jobs:
             done
           fi
 
-          # 2. ضمان عمل binderfs بشكل سليم في GSIs والرومات الحديثة عند تفعيل ANDROID_BINDERFS
           if [ -f "drivers/android/binderfs.c" ] && grep -q "binderfs_mount" drivers/android/binderfs.c; then
             if ! grep -q "FS_USERNS_MOUNT" drivers/android/binderfs.c; then
               sed -i 's/\.fs_flags\s*=\s*0,/.fs_flags = FS_USERNS_MOUNT,/g' drivers/android/binderfs.c || true
             fi
           fi
 
-          # 3. ضمان سماح SELinux بوضع Permissive عبر bootargs/sysfs حتى في الرومات المقيّدة
           if [ -f "security/selinux/selinuxfs.c" ]; then
             sed -i 's/if (selinux_enforcing_boot())/if (0)/g' security/selinux/selinuxfs.c || true
-          fi
-
-          # 4. ضبط سطر UTS_RELEASE ليبقى قصيراً آمناً تحت 64 حرفاً دائماً
-          if [ -f "Makefile" ]; then
-            sed -i 's/UTS_LEN=64/UTS_LEN=64/g' Makefile || true
           fi
 
       - name: Install dependencies
@@ -246,7 +238,26 @@ jobs:
             -d KSU_SUSFS \
             -d NOMOUNT
 
-          # دعم Android 14 / 15 / 16 / 17 / 18 و GSI والرومات المعدلة والمنقولة و OneUI والرومات المغلقة
+          # EROFS و OverlayFS لقراءة صور HyperOS GSI والرومات الحديثة
+          ./scripts/config --file "$OUT_DIR/.config" \
+            -e EROFS_FS \
+            -e EROFS_FS_XATTR \
+            -e EROFS_FS_POSIX_ACL \
+            -e EROFS_FS_SECURITY \
+            -e EROFS_FS_ZIP \
+            -e OVERLAY_FS \
+            -e OVERLAY_FS_REDIRECT_ALWAYS_FOLLOW \
+            -e EXT4_FS \
+            -e EXT4_FS_POSIX_ACL \
+            -e EXT4_FS_SECURITY \
+            -e F2FS_FS \
+            -e F2FS_FS_COMPRESSION \
+            -e F2FS_FS_ZSTD \
+            -e F2FS_FS_LZ4 \
+            -e INCREMENTAL_FS \
+            -e FUSE_FS
+
+          # BPF و Cgroups و CGROUP_FREEZER و Binder لمتطلبات Android 14 - 18
           ./scripts/config --file "$OUT_DIR/.config" \
             -e ANDROID \
             -e ANDROID_BINDER_IPC \
@@ -264,6 +275,7 @@ jobs:
             -e MEMCG \
             -e MEMCG_SWAP \
             -e MEMCG_SWAP_ENABLED \
+            -e CGROUP_FREEZER \
             -e CPUSETS \
             -e CGROUP_SCHED \
             -e FAIR_GROUP_SCHED \
@@ -274,26 +286,16 @@ jobs:
             -e PID_NS \
             -e NET_NS \
             -e SECCOMP \
-            -e SECCOMP_FILTER \
-            -e EXT4_FS \
-            -e EXT4_FS_POSIX_ACL \
-            -e EXT4_FS_SECURITY \
-            -e F2FS_FS \
-            -e F2FS_FS_COMPRESSION \
-            -e F2FS_FS_ZSTD \
-            -e F2FS_FS_LZ4 \
-            -e EROFS_FS \
-            -e EROFS_FS_XATTR \
-            -e EROFS_FS_POSIX_ACL \
-            -e EROFS_FS_SECURITY \
-            -e EROFS_FS_ZIP \
-            -e OVERLAY_FS \
-            -e OVERLAY_FS_REDIRECT_ALWAYS_FOLLOW \
-            -e INCREMENTAL_FS \
-            -e FUSE_FS \
+            -e SECCOMP_FILTER
+
+          # تعطيل qtaguid القديم وتفعيل owner / socket / الشبكات الحديثة
+          ./scripts/config --file "$OUT_DIR/.config" \
+            -d NETFILTER_XT_MATCH_QTAGUID \
+            -e NETFILTER_XT_MATCH_OWNER \
+            -e NETFILTER_XT_MATCH_SOCKET \
+            -e NETFILTER_XT_MATCH_BPF \
             -e TUN \
             -e VETH \
-            -e WIREGUARD \
             -e INET_DIAG \
             -e INET_TCP_DIAG \
             -e INET_UDP_DIAG \
@@ -431,7 +433,7 @@ jobs:
 
           ./scripts/config --file "$OUT_DIR/.config" --set-str LOCALVERSION "$LOCALVER"
           make -C "$(pwd)" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang olddefconfig
-          grep -E '^CONFIG_LOCALVERSION=|^CONFIG_FAKE_UNAME_|^CONFIG_CPU_FREQ_DEFAULT_GOV_|^CONFIG_HZ_' "$OUT_DIR/.config"
+          grep -E '^CONFIG_LOCALVERSION=|^CONFIG_FAKE_UNAME_|^CONFIG_CGROUP_FREEZER=|^CONFIG_EROFS_FS=|^CONFIG_OVERLAY_FS=|^CONFIG_NETFILTER_XT_MATCH_QTAGUID=' "$OUT_DIR/.config" || true
 
           make -C "$(pwd)" O="$OUT_DIR" -j"$(nproc)" \
             ARCH=arm64 \
