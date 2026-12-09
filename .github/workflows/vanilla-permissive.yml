@@ -583,6 +583,19 @@ jobs:
             zip -r9 "$PKG_DIR/$ZIP_NAME" . -x ".git/*"
           )
 
+          mkdir -p "$BASE_DIR/src-stock/stock"
+          if [ ! -f "$BASE_DIR/src-stock/stock/boot.img" ] && [ ! -f "$BASE_DIR/src-stock/boot.img" ]; then
+            echo "[-] Downloading stock boot.img from release stock-boot..."
+            if curl -fLv --retry 3 --retry-delay 2 \
+              "https://github.com/Halk56855/android_kernel_samsung_a045/releases/download/stock-boot/boot.img" \
+              -o "$BASE_DIR/src-stock/stock/boot.img" && [ -s "$BASE_DIR/src-stock/stock/boot.img" ]; then
+              ls -lh "$BASE_DIR/src-stock/stock/boot.img"
+            else
+              echo "[!] Download failed or file empty; removing partial file."
+              rm -f "$BASE_DIR/src-stock/stock/boot.img"
+            fi
+          fi
+
           STOCK_BOOT=""
           for candidate in \
             "$BASE_DIR/src-stock/stock/boot.img" \
@@ -623,7 +636,7 @@ jobs:
             )
             echo "[-] Generated flashable boot image: $PKG_DIR/$BOOT_NAME"
           else
-            echo "[!] No stock boot.img found (expected stock/boot.img or boot.img); skipping boot.img repack."
+            echo "[!] No stock boot.img found in local paths or release stock-boot; skipping boot.img repack."
           fi
 
       - name: Upload AnyKernel3 ZIP & boot.img
