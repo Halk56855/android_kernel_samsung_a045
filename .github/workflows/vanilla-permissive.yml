@@ -188,6 +188,7 @@ jobs:
             ccache \
             cpio \
             curl \
+            file \
             flex \
             git \
             libelf-dev \
@@ -615,13 +616,19 @@ jobs:
             mkdir -p "$BOOT_WORK"
             cp "$STOCK_BOOT" "$BOOT_WORK/boot.img"
 
+            MB_REPO_DIR="$BOOT_WORK/mb-repo"
+            git clone --depth 1 https://github.com/Halk56855/Magiskboot.git "$MB_REPO_DIR" || true
+
+            CANDIDATE_MB="$(find "$MB_REPO_DIR" -maxdepth 2 -type f \( -name "magiskboot*" -o -name "libmagiskboot.so" \) 2>/dev/null | head -n 1)"
             MAGISKBOOT=""
-            if [ -x "$WORK_DIR/AnyKernel3/tools/magiskboot" ]; then
-              MAGISKBOOT="$WORK_DIR/AnyKernel3/tools/magiskboot"
-            elif [ -x "$WORK_DIR/AnyKernel3/tools/magiskboot-x86_64" ]; then
-              MAGISKBOOT="$WORK_DIR/AnyKernel3/tools/magiskboot-x86_64"
+
+            if [ -n "$CANDIDATE_MB" ] && file "$CANDIDATE_MB" | grep -q "x86-64"; then
+              echo "[-] Using x86_64 magiskboot from Halk56855/Magiskboot: $CANDIDATE_MB"
+              cp "$CANDIDATE_MB" "$BOOT_WORK/magiskboot"
+              chmod +x "$BOOT_WORK/magiskboot"
+              MAGISKBOOT="$BOOT_WORK/magiskboot"
             else
-              echo "[-] Downloading magiskboot (x86_64)..."
+              echo "[!] Repo magiskboot is missing or not x86_64; downloading x86_64 binary from Magisk v28.1..."
               curl -fsSL https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk -o "$BOOT_WORK/magisk.apk"
               unzip -p "$BOOT_WORK/magisk.apk" "lib/x86_64/libmagiskboot.so" > "$BOOT_WORK/magiskboot"
               chmod +x "$BOOT_WORK/magiskboot"
