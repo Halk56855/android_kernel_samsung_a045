@@ -480,7 +480,7 @@ jobs:
           VER_SHORT="${KERNEL_VER##*.}"
           RAW_LOCALVER="-ArcKern+-${VERSION_STR}-L${VER_SHORT}${ROM_TAG}${AND_TAG}${LTO_TAG}${OC_TAG}"
           LOCALVER="$(printf '%s' "$RAW_LOCALVER" | cut -c 1-48)"
-          echo "[-] LOCALVERSION ($LOCALVER) length: ${#LOCALVER}"
+          echo "[-] LOCALVERSION ($LOCALVER) length:${#LOCALVER}"
 
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" --set-str LOCALVERSION "$LOCALVER"
           make -C "$WORK_DIR" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang olddefconfig
@@ -504,7 +504,7 @@ jobs:
           echo "VERSION=$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Package AnyKernel3
+      - name: Package AnyKernel3 & boot.img
         env:
           KERNEL_VER: ${{ matrix.kernel_ver }}
           ROM_PROFILE: ${{ matrix.rom_profile }}
@@ -555,10 +555,19 @@ jobs:
             fi
           fi
 
-          ZIP_NAME="ArcKern+-${{ steps.version.outputs.version }}-${DATE}-Vanilla-Permissive${SUFFIX}.zip"
+          BASE_NAME="ArcKern+-${{ steps.version.outputs.version }}-${DATE}-Vanilla-Permissive${SUFFIX}"
+          ZIP_NAME="${BASE_NAME}.zip"
+          BOOT_NAME="${BASE_NAME}-boot.img"
 
+          # 1. تجهيز حزمة AnyKernel3
           git clone https://github.com/Halk56855/AnyKernel3-a04.git --depth 1 "$WORK_DIR/AnyKernel3"
           cp "${OUT_DIR}/arch/arm64/boot/Image" "$WORK_DIR/AnyKernel3/Image"
+
+          if [ -d "$WORK_DIR/AnyKernel3/ramdisk" ]; then
+            echo "[-] AnyKernel3 ramdisk directory detected and will be included."
+          else
+            echo "[-] Keeping device boot ramdisk untouched via AnyKernel3."
+          fi
 
           if [ "$ENABLE_OC" = "true" ] && [ "$LOCK_MAX_FREQ" = "true" ]; then
             cat << 'EOF' >> "$WORK_DIR/AnyKernel3/anykernel.sh"
@@ -575,8 +584,64 @@ jobs:
             zip -r9 "$PKG_DIR/$ZIP_NAME" . -x ".git/*"
           )
 
-      - name: Upload AnyKernel3 ZIP
+          # 2. تجهيز صورة boot.img جاهزة للتفليش إذا توفرت نسخة boot.img أصلية في المستودع
+          STOCK_BOOT=""
+          for candidate in \
+            "$BASE_DIR/src-stock/stock/boot.img" \
+            "$BASE_DIR/src-stock/boot.img" \
+            "$WORK_DIR/AnyKernel3/boot.img"
+          do
+            if [ -f "$candidate" ]; then
+              STOCK_BOOT="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$STOCK_BOOT" ]; then
+            echo "[-] Found stock boot image at: $STOCK_BOOT"
+            BOOT_WORK="$WORK_DIR/boot-repack"
+            rm -rf "$BOOT_WORK"
+            mkdir -p "$BOOT_WORK"
+            cp "$STOCK_BOOT" "$BOOT_WORK/boot.img"
+
+            MAGISKBOOT=""
+            if [ -x "$WORK_DIR/AnyKernel3/tools/magiskboot" ]; then
+              MAGISKBOOT="$WORK_DIR/AnyKernel3/tools/magiskboot"
+            elif [ -x "$WORK_DIR/AnyKernel3/tools/magiskboot-x86_64" ]; then
+              MAGISKBOOT="$WORK_DIR/AnyKernel3/tools/magiskboot-x86_64"
+            else
+              echo "[-] Downloading magiskboot (x86_64)..."
+              curl -fsSL https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk -o "$BOOT_WORK/magisk.apk"
+              unzip -p "$BOOT_WORK/magisk.apk" "lib/x86_64/libmagiskboot.so" > "$BOOT_WORK/magiskboot"
+              chmod +x "$BOOT_WORK/magiskboot"
+              MAGISKBOOT="$BOOT_WORK/magiskboot"
+            fi
+
+            (
+              cd "$BOOT_WORK"
+              "$MAGISKBOOT" unpack -h boot.img
+              cp "${OUT_DIR}/arch/arm64/boot/Image" kernel
+              "$MAGISKBOOT" repack boot.img "$PKG_DIR/$BOOT_NAME"
+            )
+            echo "[-] Generated flashable boot image: $PKG_DIR/$BOOT_NAME"
+          else
+            echo "[!] No stock boot.img found (expected stock/boot.img or boot.img); skipping boot.img repack."
+          fi
+
+      - name: Upload AnyKernel3 ZIP & boot.img
         uses: actions/upload-artifact@v7.0.1
         with:
           name: ArcKern+-1.0v-${{ matrix.kernel_ver }}-${{ matrix.rom_profile }}
-          path: pkg-${{ matrix.kernel_ver }}-${{ matrix.rom_profile }}/ArcKern+-*.zip
+          path: pkg-${{ matrix.kernel_ver }}-${{ matrix.rom_profile }}/ArcKern+-*
+
+### خطوات التحقق من توليد `AnyKernel3` و`boot.img`
+1. ارفع صورة `boot.img` الأصلية لجهاز `SM-A045F` داخل مستودعك في المسار `stock/boot.img` (أو في الجذر `./boot.img`)، ثم ارفع ملف `.github/workflows/vanilla-permissive.yml`.
+2. شغّل البناء، وبعد اكتماله افتح تبويب **Artifacts** في صفحة التشغيل؛ ستجد داخل كل حزمة ملفين:
+   - `ArcKern+-1.0v-...zip` (حزمة AnyKernel3)
+   - `ArcKern+-1.0v-...-boot.img` (صورة `boot.img` معاد تغليفها بالنواة الجديدة)
+3. **علامة التحقق:** في سجل خطوة **Package AnyKernel3 & boot.img** ستظهر رسالة `[-] Generated flashable boot image: ...-boot.img` وحجم الملف الناتج يطابق حجم `boot.img` الأصلي لجهاز `SM-A045F` (عادةً 32MB أو 64MB).
+
+<ElicitationsGroup message="إذا أردت تخصيص طريقة تغليف boot.img أو تعديل ramdisk:">
+  <Elicitation label="تعديل cmdline داخل boot.img" query="كيف أضيف selinux=0 أو أعدل kernel cmdline تلقائياً أثناء إعادة تغليف boot.img؟"/>
+  <Elicitation label="تحويل boot.img إلى boot.tar.md5" query="كيف أحول ملف boot.img الناتج إلى حزمة boot.tar.md5 قابلة للتفليش عبر Odin؟"/>
+</ElicitationsGroup>
