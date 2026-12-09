@@ -167,7 +167,7 @@ jobs:
           if [ -f "kernel/sysctl.c" ]; then
             git checkout -- kernel/sysctl.c 2>/dev/null || true
             if ! grep -q "static int zero;" kernel/sysctl.c; then
-              awk 'BEGIN{done=0} !done && /^#ifdef CONFIG_SYSCTL/{print; print "static int zero;"; print "static int one;"; done=1; next} {print}' kernel/sysctl.c > kernel/sysctl.c.tmp && mv kernel/sysctl.c.tmp kernel/sysctl.c
+              awk 'BEGIN{done=0} !done && /&zero/{print "static int zero;\nstatic int one;"; done=1} {print}' kernel/sysctl.c > kernel/sysctl.c.tmp && mv kernel/sysctl.c.tmp kernel/sysctl.c
             fi
           fi
 
