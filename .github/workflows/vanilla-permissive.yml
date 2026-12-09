@@ -156,17 +156,18 @@ jobs:
 
           if [ -f "drivers/android/binderfs.c" ] && grep -q "binderfs_mount" drivers/android/binderfs.c; then
             if ! grep -q "FS_USERNS_MOUNT" drivers/android/binderfs.c; then
-              sed -i 's/\.fs_flags\s*=\s*0,/.fs_flags = FS_USERNS_MOUNT,/g' drivers/android/binderfs.c || true
+              sed -i 's/\.fs_flags\s*=\s*0,/.fs_flags = FS_USERNS_MOUNT,/' drivers/android/binderfs.c || true
             fi
           fi
 
           if [ -f "security/selinux/selinuxfs.c" ]; then
-            sed -i 's/if (selinux_enforcing_boot())/if (0)/g' security/selinux/selinuxfs.c || true
+            sed -i 's/if (selinux_enforcing_boot())/if (0)/' security/selinux/selinuxfs.c || true
           fi
 
           if [ -f "kernel/sysctl.c" ]; then
+            git checkout -- kernel/sysctl.c 2>/dev/null || true
             if ! grep -q "static int zero;" kernel/sysctl.c; then
-              sed -i '0,/#ifdef CONFIG_SYSCTL/{s/#ifdef CONFIG_SYSCTL/#ifdef CONFIG_SYSCTL\nstatic int zero;\nstatic int one;/}' kernel/sysctl.c || true
+              sed -i $'0,/#ifdef CONFIG_SYSCTL/{s/#ifdef CONFIG_SYSCTL/#ifdef CONFIG_SYSCTL\\\nstatic int zero;\\\nstatic int one;/}' kernel/sysctl.c || true
             fi
           fi
 
@@ -279,7 +280,8 @@ jobs:
             -e SECURITY_SELINUX_DEVELOP \
             -e SECURITY_SELINUX_BOOTPARAM \
             -e KPROBES \
-            -e KRETPROBES
+            -e KRETPROBES \
+            -d FS_VERITY
 
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -d BAKASU \
@@ -356,8 +358,7 @@ jobs:
             -e ZRAM \
             -e ZRAM_WRITEBACK \
             -e ZRAM_LRU_WRITEBACK \
-            -e BLK_DEV_LOOP \
-            -e BLK_DEV_LOOP_MIN_COUNT
+            -e BLK_DEV_LOOP
 
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -d FAKE_UNAME_NONE \
