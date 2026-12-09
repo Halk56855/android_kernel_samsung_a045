@@ -166,8 +166,15 @@ jobs:
 
           if [ -f "kernel/sysctl.c" ]; then
             git checkout -- kernel/sysctl.c 2>/dev/null || true
-            if ! grep -q "static int zero = 0;" kernel/sysctl.c; then
-              awk 'BEGIN{done=0} !done && /^#include <linux\/sysctl\.h>/{print; print "static int zero = 0;\nstatic int one = 1;"; done=1; next} {print}' kernel/sysctl.c > kernel/sysctl.c.tmp && mv kernel/sysctl.c.tmp kernel/sysctl.c
+            NEED_ZERO=0
+            NEED_ONE=0
+            grep -qE '^\s*(static\s+)?(const\s+)?int\s+(__maybe_unused\s+)?zero\b' kernel/sysctl.c || NEED_ZERO=1
+            grep -qE '^\s*(static\s+)?(const\s+)?int\s+(__maybe_unused\s+)?one\b' kernel/sysctl.c || NEED_ONE=1
+            ADD_LINES=""
+            [ "$NEED_ZERO" -eq 1 ] && ADD_LINES="${ADD_LINES}static int __maybe_unused zero = 0;\n"
+            [ "$NEED_ONE" -eq 1 ] && ADD_LINES="${ADD_LINES}static int __maybe_unused one = 1;\n"
+            if [ -n "$ADD_LINES" ]; then
+              awk -v ins="$ADD_LINES" 'BEGIN{done=0} !done && /^#include <linux\/sysctl\.h>/{print; printf "%s", ins; done=1; next} {print}' kernel/sysctl.c > kernel/sysctl.c.tmp && mv kernel/sysctl.c.tmp kernel/sysctl.c
             fi
           fi
 
