@@ -480,7 +480,7 @@ jobs:
           VER_SHORT="${KERNEL_VER##*.}"
           RAW_LOCALVER="-ArcKern+-${VERSION_STR}-L${VER_SHORT}${ROM_TAG}${AND_TAG}${LTO_TAG}${OC_TAG}"
           LOCALVER="$(printf '%s' "$RAW_LOCALVER" | cut -c 1-48)"
-          echo "[-] LOCALVERSION ($LOCALVER) length:${#LOCALVER}"
+          echo "[-] LOCALVERSION ($LOCALVER) length: ${#LOCALVER}"
 
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" --set-str LOCALVERSION "$LOCALVER"
           make -C "$WORK_DIR" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang olddefconfig
@@ -559,7 +559,6 @@ jobs:
           ZIP_NAME="${BASE_NAME}.zip"
           BOOT_NAME="${BASE_NAME}-boot.img"
 
-          # 1. تجهيز حزمة AnyKernel3
           git clone https://github.com/Halk56855/AnyKernel3-a04.git --depth 1 "$WORK_DIR/AnyKernel3"
           cp "${OUT_DIR}/arch/arm64/boot/Image" "$WORK_DIR/AnyKernel3/Image"
 
@@ -584,7 +583,6 @@ jobs:
             zip -r9 "$PKG_DIR/$ZIP_NAME" . -x ".git/*"
           )
 
-          # 2. تجهيز صورة boot.img جاهزة للتفليش إذا توفرت نسخة boot.img أصلية في المستودع
           STOCK_BOOT=""
           for candidate in \
             "$BASE_DIR/src-stock/stock/boot.img" \
@@ -632,16 +630,6 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         with:
           name: ArcKern+-1.0v-${{ matrix.kernel_ver }}-${{ matrix.rom_profile }}
-          path: pkg-${{ matrix.kernel_ver }}-${{ matrix.rom_profile }}/ArcKern+-*
-
-### خطوات التحقق من توليد `AnyKernel3` و`boot.img`
-1. ارفع صورة `boot.img` الأصلية لجهاز `SM-A045F` داخل مستودعك في المسار `stock/boot.img` (أو في الجذر `./boot.img`)، ثم ارفع ملف `.github/workflows/vanilla-permissive.yml`.
-2. شغّل البناء، وبعد اكتماله افتح تبويب **Artifacts** في صفحة التشغيل؛ ستجد داخل كل حزمة ملفين:
-   - `ArcKern+-1.0v-...zip` (حزمة AnyKernel3)
-   - `ArcKern+-1.0v-...-boot.img` (صورة `boot.img` معاد تغليفها بالنواة الجديدة)
-3. **علامة التحقق:** في سجل خطوة **Package AnyKernel3 & boot.img** ستظهر رسالة `[-] Generated flashable boot image: ...-boot.img` وحجم الملف الناتج يطابق حجم `boot.img` الأصلي لجهاز `SM-A045F` (عادةً 32MB أو 64MB).
-
-<ElicitationsGroup message="إذا أردت تخصيص طريقة تغليف boot.img أو تعديل ramdisk:">
-  <Elicitation label="تعديل cmdline داخل boot.img" query="كيف أضيف selinux=0 أو أعدل kernel cmdline تلقائياً أثناء إعادة تغليف boot.img؟"/>
-  <Elicitation label="تحويل boot.img إلى boot.tar.md5" query="كيف أحول ملف boot.img الناتج إلى حزمة boot.tar.md5 قابلة للتفليش عبر Odin؟"/>
-</ElicitationsGroup>
+          path: |
+            pkg-${{ matrix.kernel_ver }}-${{ matrix.rom_profile }}/ArcKern+-*.zip
+            pkg-${{ matrix.kernel_ver }}-${{ matrix.rom_profile }}/ArcKern+-*-boot.img
