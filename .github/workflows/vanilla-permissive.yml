@@ -21,7 +21,7 @@ on:
         description: "Enable Balanced Overclock (CPU 2500/2000 MHz, GPU 900 MHz)"
         required: false
         type: boolean
-        default: true
+        default: false
       lock_max_freq:
         description: "Force Lock Max CPU/GPU Frequency (Higher Heat)"
         required: false
@@ -59,7 +59,7 @@ on:
       enable_oc:
         required: false
         type: boolean
-        default: true
+        default: false
       lock_max_freq:
         required: false
         type: boolean
@@ -140,7 +140,7 @@ jobs:
           WORK_DIR="$(pwd)/work-${KERNEL_VER}-${ROM_PROFILE}"
           cd "$WORK_DIR"
 
-          echo "[-] Applying source compatibility patches for Port / GSI / Locked ROMs (${KERNEL_VER} / ${ROM_PROFILE})..."
+          echo "[-] Applying source compatibility patches (${KERNEL_VER} / ${ROM_PROFILE})..."
 
           if [ -d "patches/common" ]; then
             for p in patches/common/*.patch; do
@@ -152,16 +152,6 @@ jobs:
             for p in "patches/${ROM_PROFILE}"/*.patch; do
               [ -f "$p" ] && git apply --check "$p" && git apply "$p" || echo "[-] Skip or already applied: $p"
             done
-          fi
-
-          if [ -f "drivers/android/binderfs.c" ] && grep -q "binderfs_mount" drivers/android/binderfs.c; then
-            if ! grep -q "FS_USERNS_MOUNT" drivers/android/binderfs.c; then
-              sed -i 's/\.fs_flags\s*=\s*0,/.fs_flags = FS_USERNS_MOUNT,/' drivers/android/binderfs.c || true
-            fi
-          fi
-
-          if [ -f "security/selinux/selinuxfs.c" ]; then
-            sed -i 's/if (selinux_enforcing_boot())/if (0)/' security/selinux/selinuxfs.c || true
           fi
 
           if [ -f "kernel/sysctl.c" ]; then
@@ -284,7 +274,6 @@ jobs:
           fi
 
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
-            -e TOUCHDIRT_FORCE_PERMISSIVE \
             -e SECURITY_SELINUX_DEVELOP \
             -e SECURITY_SELINUX_BOOTPARAM \
             -e KPROBES \
@@ -368,15 +357,6 @@ jobs:
             -e ZRAM_LRU_WRITEBACK \
             -e BLK_DEV_LOOP
 
-          "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
-            -d FAKE_UNAME_NONE \
-            -d FAKE_UNAME_5_4 \
-            -d FAKE_UNAME_5_10 \
-            -d FAKE_UNAME_5_15 \
-            -d FAKE_UNAME_6_1 \
-            -d FAKE_UNAME_6_6 \
-            -e FAKE_UNAME_6_12
-
           if [ "$DISABLE_KNOX_TIMABOMB" = "true" ]; then
             "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
               -d SECURITY_DEFEX \
@@ -389,11 +369,7 @@ jobs:
 
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
             -e CC_OPTIMIZE_FOR_PERFORMANCE \
-            -d CC_OPTIMIZE_FOR_SIZE \
-            -e HZ_300 \
-            -d HZ_100 \
-            -d HZ_250 \
-            -d HZ_1000
+            -d CC_OPTIMIZE_FOR_SIZE
 
           case "$ROM_PROFILE" in
             "oneui")
@@ -426,17 +402,12 @@ jobs:
           esac
 
           if [ "$ENABLE_OC" = "true" ]; then
-            echo "[-] Applying Balanced Overclock (CPU 2500/2000 MHz, GPU 900 MHz)..."
-
+            echo "[-] Applying Overclock config if available..."
             if [ -f "$WORK_DIR/arch/arm64/configs/touchdirt-oc.config" ]; then
               "$WORK_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" "$OUT_DIR/.config" "$WORK_DIR/arch/arm64/configs/touchdirt-oc.config"
             fi
 
-            find "$WORK_DIR/arch/arm64/boot/dts" "$WORK_DIR/drivers/misc/mediatek" "$WORK_DIR/drivers/gpu" -type f \( -name "*.dts*" -o -name "*.c" -o -name "*.h" \) 2>/dev/null | xargs -r \
-              sed -i -E 's/230[01]000/2500000/g; s/1800000/2000000/g; s/680000/900000/g'
-
             if [ "$LOCK_MAX_FREQ" = "true" ]; then
-              echo "[-] Locking CPU to performance governor (Max Freq)..."
               "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
                 -e CPU_FREQ_GOV_PERFORMANCE \
                 -e CPU_FREQ_DEFAULT_GOV_PERFORMANCE \
@@ -444,7 +415,6 @@ jobs:
                 -d CPU_FREQ_DEFAULT_GOV_INTERACTIVE
               OC_TAG="-OCMAX"
             else
-              echo "[-] Using Dynamic Governor (schedutil) for Low Heat..."
               "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" \
                 -e CPU_FREQ_GOV_SCHEDUTIL \
                 -e CPU_FREQ_DEFAULT_GOV_SCHEDUTIL \
@@ -485,7 +455,7 @@ jobs:
 
           "$WORK_DIR/scripts/config" --file "$OUT_DIR/.config" --set-str LOCALVERSION "$LOCALVER"
           make -C "$WORK_DIR" O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang olddefconfig
-          grep -E '^CONFIG_LOCALVERSION=|^CONFIG_FAKE_UNAME_|^CONFIG_CGROUP_FREEZER=|^CONFIG_EROFS_FS=|^CONFIG_OVERLAY_FS=|^CONFIG_NETFILTER_XT_MATCH_QTAGUID=' "$OUT_DIR/.config" || true
+          grep -E '^CONFIG_LOCALVERSION=|^CONFIG_CGROUP_FREEZER=|^CONFIG_EROFS_FS=|^CONFIG_OVERLAY_FS=|^CONFIG_NETFILTER_XT_MATCH_QTAGUID=' "$OUT_DIR/.config" || true
 
           make -C "$WORK_DIR" O="$OUT_DIR" -j"$(nproc)" \
             ARCH=arm64 \
@@ -567,16 +537,6 @@ jobs:
             echo "[-] AnyKernel3 ramdisk directory detected and will be included."
           else
             echo "[-] Keeping device boot ramdisk untouched via AnyKernel3."
-          fi
-
-          if [ "$ENABLE_OC" = "true" ] && [ "$LOCK_MAX_FREQ" = "true" ]; then
-            cat << 'EOF' >> "$WORK_DIR/AnyKernel3/anykernel.sh"
-
-          # Force Lock GPU to 900 MHz
-          if [ -w /proc/gpufreq/gpufreq_opp_freq ]; then
-            echo 900000 > /proc/gpufreq/gpufreq_opp_freq
-          fi
-          EOF
           fi
 
           (
