@@ -79,10 +79,10 @@ jobs:
         run: |
           set -o pipefail
           make -j$(nproc) ARCH=arm64 O=out 2>&1 | tee out/build.log || {
-            echo "=== Matched failure lines ==="
-            grep -niE "(error:|fatal error|undefined reference|ld\.|make\[[0-9]+\]: \*\*\*|failed)" out/build.log | tail -n 40 || true
-            echo "=== Last 120 lines of build.log ==="
-            tail -n 120 out/build.log
+            echo "=== Error lines ==="
+            grep -iE "(^|[^a-zA-Z0-9_])(error|fatal error|undefined reference|ld\.lld|collect2):|make\[[0-9]+\]: \*\*\*" out/build.log | tail -n 30 || true
+            echo "=== Last 50 lines ==="
+            tail -n 50 out/build.log
             exit 1
           }
 
