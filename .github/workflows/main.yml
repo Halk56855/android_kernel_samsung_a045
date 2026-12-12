@@ -17,11 +17,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout target kernel repo
+      - name: Checkout your repository
         uses: actions/checkout@v4
         with:
-          repository: Tabuena/android_kernel_samsung_a04
-          ref: b0e3df2e24cab757c2002f117ce9127c45d86935
           fetch-depth: 1
 
       - name: Install build dependencies
@@ -29,19 +27,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             bc bison build-essential ccache curl flex git libssl-dev \
-            libelf-dev dwarves zstd python3 lzop
+            libelf-dev dwarves zstd python3 lzop gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Setup Clang toolchain (r383902 / Clang 11 compatible)
+      - name: Fetch required config files from Tabuena repo
         run: |
-          mkdir -p toolchain
-          curl -L -o clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master/clang-r383902.tar.gz"
-          tar -xf clang.tar.gz -C toolchain
-          rm -f clang.tar.gz
+          mkdir -p arch/arm64/configs
+          RAW_BASE="https://raw.githubusercontent.com/Tabuena/android_kernel_samsung_a04/b0e3df2e24cab757c2002f117ce9127c45d86935/arch/arm64/configs"
+          REQUIRED_CONFIGS=(
+            "S96616AA1_defconfig"
+            "mt6765-general_variant"
+          )
+          for cfg in "${REQUIRED_CONFIGS[@]}"; do
+            echo "Fetching $cfg..."
+            curl -fSL "$RAW_BASE/$cfg" -o "arch/arm64/configs/$cfg"
+            file "arch/arm64/configs/$cfg"
+          done
+
+      - name: Clone Clang 11.0.1 (r383902 / build 6443078)
+        run: |
+          git clone --depth=1 -b 10.0 https://github.com/crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-6443078.git toolchain
+          ./toolchain/bin/clang --version
 
       - name: Write custom config fragment
         run: |
           cat << 'EOF' > custom_fragment.cfg
-          # ضع هنا تعديلاتك الإضافية بصيغة Kconfig الصحيحة:
+          # أضف خيارات CONFIG المطلوبة هنا بصيغة Kconfig الصحيحة:
           # لتفعيل خيار: CONFIG_EXFAT_FS=y
           # لتعطيل خيار: # CONFIG_SOME_OPTION is not set
           EOF
@@ -65,7 +75,7 @@ jobs:
           CC: clang
           CLANG_TRIPLE: aarch64-linux-gnu-
           CROSS_COMPILE: aarch64-linux-gnu-
-          PATH: ${{ github.workspace }}/toolchain/bin:${{ github.workspace }}/toolchain/aarch64-linux-gnu/bin:/usr/bin:/bin
+          PATH: ${{ github.workspace }}/toolchain/bin:/usr/bin:/bin
         run: |
           make -j$(nproc) ARCH=arm64 O=out
 
