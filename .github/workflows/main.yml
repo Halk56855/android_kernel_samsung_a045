@@ -79,8 +79,10 @@ jobs:
         run: |
           set -o pipefail
           make -j$(nproc) ARCH=arm64 O=out 2>&1 | tee out/build.log || {
-            echo "=== Last 80 lines of build.log ==="
-            tail -n 80 out/build.log
+            echo "=== Compiler / Build errors ==="
+            grep -n "error:" out/build.log | tail -n 30 || true
+            echo "=== Last 40 lines of build.log ==="
+            tail -n 40 out/build.log
             exit 1
           }
 
@@ -91,6 +93,7 @@ jobs:
           path: |
             out/.config
             out/defconfig
+            out/build.log
             arch/arm64/configs/S96616AA1_custom_defconfig
             out/arch/arm64/boot/Image*
           if-no-files-found: ignore
