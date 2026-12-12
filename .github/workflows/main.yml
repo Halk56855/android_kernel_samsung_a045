@@ -1,0 +1,81 @@
+name: Build MT6765 / S96616AA1 Kernel Config & Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_image:
+        description: 'بناء صورة النواة (Image) بعد تجهيز الإعدادات؟'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+jobs:
+  prepare-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout target kernel repo
+        uses: actions/checkout@v4
+        with:
+          repository: Tabuena/android_kernel_samsung_a04
+          ref: b0e3df2e24cab757c2002f117ce9127c45d86935
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex git libssl-dev \
+            libelf-dev dwarves zstd python3 lzop
+
+      - name: Setup Clang toolchain (r383902 / Clang 11 compatible)
+        run: |
+          mkdir -p toolchain
+          curl -L -o clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master/clang-r383902.tar.gz"
+          tar -xf clang.tar.gz -C toolchain
+          rm -f clang.tar.gz
+
+      - name: Write custom config fragment
+        run: |
+          cat << 'EOF' > custom_fragment.cfg
+          # ضع هنا تعديلاتك الإضافية بصيغة Kconfig الصحيحة:
+          # لتفعيل خيار: CONFIG_EXFAT_FS=y
+          # لتعطيل خيار: # CONFIG_SOME_OPTION is not set
+          EOF
+
+      - name: Generate merged defconfig and .config
+        env:
+          ARCH: arm64
+          SUBARCH: arm64
+        run: |
+          mkdir -p out
+          make ARCH=arm64 O=out S96616AA1_defconfig
+          ./scripts/kconfig/merge_config.sh -m -O out out/.config custom_fragment.cfg
+          make ARCH=arm64 O=out olddefconfig
+          make ARCH=arm64 O=out savedefconfig
+          cp out/defconfig arch/arm64/configs/S96616AA1_custom_defconfig
+
+      - name: Build kernel Image (optional)
+        if: ${{ inputs.build_image == 'true' }}
+        env:
+          ARCH: arm64
+          CC: clang
+          CLANG_TRIPLE: aarch64-linux-gnu-
+          CROSS_COMPILE: aarch64-linux-gnu-
+          PATH: ${{ github.workspace }}/toolchain/bin:${{ github.workspace }}/toolchain/aarch64-linux-gnu/bin:/usr/bin:/bin
+        run: |
+          make -j$(nproc) ARCH=arm64 O=out
+
+      - name: Upload generated configs and artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-configs-and-outputs
+          path: |
+            out/.config
+            out/defconfig
+            arch/arm64/configs/S96616AA1_custom_defconfig
+            out/arch/arm64/boot/Image*
+          if-no-files-found: ignore
